@@ -35,7 +35,15 @@ export class MeetingRecorder {
   private recorder?: MediaRecorder;
   private chunks: Blob[] = [];
   private startTime = 0;
+  private audioContext?: AudioContext;
+  private sourceNode?: MediaStreamAudioSourceNode;
+  private analyserNode?: AnalyserNode;
   mimeType = '';
+
+  /** AnalyserNode để vẽ gợn sóng thời gian thực (chỉ có khi đang thu). */
+  get analyser(): AnalyserNode | undefined {
+    return this.analyserNode;
+  }
 
   /** Bắt đầu thu; ném lỗi nếu quyền micro bị từ chối. */
   async start(deviceId?: string): Promise<void> {
@@ -53,6 +61,23 @@ export class MeetingRecorder {
         throw new Error('Không tìm thấy thiết bị thu âm. Hãy kết nối micro và thử lại.');
       }
       throw new Error('Không thể truy cập micro: ' + (e?.message ?? String(e)));
+    }
+
+    // Thiết lập analyser để trực quan hóa gợn sóng (source → analyser, không nối tới loa).
+    try {
+      const Ctx =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (Ctx) {
+        this.audioContext = new Ctx();
+        this.sourceNode = this.audioContext.createMediaStreamSource(this.stream);
+        this.analyserNode = this.audioContext.createAnalyser();
+        this.analyserNode.fftSize = 1024;
+        this.analyserNode.smoothingTimeConstant = 0.8;
+        this.sourceNode.connect(this.analyserNode);
+      }
+    } catch {
+      /* Trình duyệt không hỗ trợ Web Audio — vẫn thu bình thường, chỉ không có gợn sóng. */
     }
 
     this.mimeType = pickMimeType();
@@ -101,7 +126,17 @@ export class MeetingRecorder {
 
   private cleanup() {
     this.stream?.getTracks().forEach((t) => t.stop());
+    try {
+      this.sourceNode?.disconnect();
+      this.analyserNode?.disconnect();
+      void this.audioContext?.close();
+    } catch {
+      /* ignore */
+    }
     this.stream = undefined;
     this.recorder = undefined;
+    this.sourceNode = undefined;
+    this.analyserNode = undefined;
+    this.audioContext = undefined;
   }
 }

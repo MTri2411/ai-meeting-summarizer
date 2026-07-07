@@ -59,52 +59,52 @@ export function ResultsPanel({ meetingId }: { meetingId: string }) {
           </div>
         </Card>
       ) : (
-        <>
+        <div className="space-y-5">
+          {/* Tóm tắt / Biên bản — nội dung chính, hiển thị nổi bật nhất */}
           <AttendeeSelector meeting={meeting} members={members} />
 
-          <div className="grid gap-5 lg:grid-cols-[1fr_380px] lg:items-start">
-            <div className="min-w-0">
-              <div className="mb-4 flex gap-1 rounded-xl bg-slate-100 p-1">
-                {tabs.map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => setTab(t.id)}
-                    className={cn(
-                      'relative flex flex-1 items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition',
-                      tab === t.id ? 'text-white' : 'text-slate-500 hover:text-slate-800',
-                    )}
-                  >
-                    {tab === t.id && (
-                      <motion.span
-                        layoutId="tab-active"
-                        className="absolute inset-0 rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 shadow-glow"
-                      />
-                    )}
-                    <span className="relative flex items-center gap-2">
-                      {t.icon} {t.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
-
-              <Card>
-                <motion.div
-                  key={tab}
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  {tab === 'summary' && (
-                    <SummaryTab meeting={meeting} members={members} />
+          <div className="min-w-0">
+            <div className="mb-4 flex gap-1 rounded-xl bg-slate-100 p-1">
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  className={cn(
+                    'relative flex flex-1 items-center justify-center gap-2 rounded-lg py-2.5 text-sm font-medium transition',
+                    tab === t.id ? 'text-white' : 'text-slate-500 hover:text-slate-800',
                   )}
-                  {tab === 'pdf' && <PdfTab meeting={meeting} members={members} />}
-                </motion.div>
-              </Card>
+                >
+                  {tab === t.id && (
+                    <motion.span
+                      layoutId="tab-active"
+                      className="absolute inset-0 rounded-lg bg-gradient-to-br from-primary-500 to-primary-700 shadow-glow"
+                    />
+                  )}
+                  <span className="relative flex items-center gap-2">
+                    {t.icon} {t.label}
+                  </span>
+                </button>
+              ))}
             </div>
 
-            <SuggestionsBanner meetingId={meeting.id} variant="sidebar" />
+            <Card>
+              <motion.div
+                key={tab}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2 }}
+              >
+                {tab === 'summary' && <SummaryTab meeting={meeting} members={members} />}
+                {tab === 'pdf' && <PdfTab meeting={meeting} members={members} />}
+              </motion.div>
+            </Card>
           </div>
-        </>
+
+          {/* Thành viên tham dự — gọn gàng, đặt dưới nội dung chính */}
+
+          {/* Đề xuất học hỏi — dải ngang dưới cùng */}
+          <SuggestionsBanner meetingId={meeting.id} variant="inline" />
+        </div>
       )}
     </div>
   );

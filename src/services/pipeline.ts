@@ -18,6 +18,7 @@ import { buildContextPrompt } from './ai/promptBuilder';
 import { buildChunkPlan, probeBlobDuration, needsFfmpegForSummary } from './audio/chunker';
 import { FfmpegSession, preloadFfmpegCore } from './audio/ffmpegSegmenter';
 import { uid } from '../lib/utils';
+import { normalizeMeetingSummary } from '../lib/summaryNormalize';
 import { withRetry } from '../lib/retry';
 import { PIPELINE_CONFIG, isRetryableErrorCode } from './pipeline/config';
 import { reduceFromPartialSummaries } from './pipeline/summarizeMapReduce';
@@ -593,7 +594,7 @@ export async function runPipeline(meetingId: string, opts: RunOptions): Promise<
     }
 
     await db.meetings.update(meetingId, {
-      summary: summaryResult.summary,
+      summary: normalizeMeetingSummary({ ...summaryResult.summary, attendees: '' }),
       status: 'done',
       updatedAt: Date.now(),
     });

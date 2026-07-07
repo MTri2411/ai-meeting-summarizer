@@ -1,11 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Users, Building, Search, X, Check } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { Users, Search, X, Check, Plus, Network, Pencil, ChevronUp } from 'lucide-react';
 import { db } from '../../db/database';
 import type { Meeting, MeetingAttendee, Member } from '../../types';
 import { cn } from '../../lib/utils';
+import { asText, normalizeMeetingSummary } from '../../lib/summaryNormalize';
 import { formatAttendeeLine, formatMemberDisplayName } from '../../lib/memberFormat';
+import { getDeptIcon } from '../../data/deptIcons';
 import { Card } from '../../components/ui/Card';
 import { MemberAvatar } from '../../components/ui/MemberAvatar';
+import { GlowButton } from '../../components/ui/GlowButton';
+import { useUI } from '../../store/useUI';
 
 export function buildAttendeesSummaryText(
   attendees: MeetingAttendee[],
@@ -31,19 +36,32 @@ function normalizeSearch(s: string): string {
     .replace(/đ/g, 'd');
 }
 
-/** Thành viên thuộc Ban Giám đốc (dựa trên vai trò/chức vụ). */
-function isBoardMember(m: Member): boolean {
-  const hay = normalizeSearch(`${m.role ?? ''} ${m.title ?? ''}`);
-  return hay.includes('giam doc') || hay.includes('ban giam');
-}
-
 interface AttendeeSelectorProps {
   meeting: Meeting;
   members: Member[];
 }
 
 export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
+  const { openModal } = useUI();
   const [query, setQuery] = useState('');
+  const [expanded, setExpanded] = useState(false);
+
+  const departments = useLiveQuery(() => db.departments.toArray(), []) ?? [];
+  const deptIconByName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of departments) if (d.icon) map.set(d.name, d.icon);
+    return map;
+  }, [departments]);
+
+  // Gỡ nội dung thành phần tham dự do AI tự suy đoán (cuộc họp cũ hoặc lỗi pipeline).
+  useEffect(() => {
+    if (meeting.noAttendees || meeting.attendees.length > 0) return;
+    if (!asText(meeting.summary?.attendees).trim()) return;
+    void db.meetings.update(meeting.id, {
+      summary: normalizeMeetingSummary({ ...meeting.summary, attendees: '' }),
+      updatedAt: Date.now(),
+    });
+  }, [meeting.id, meeting.attendees.length, meeting.noAttendees, meeting.summary?.attendees]);
 
   const selectedIds = useMemo(
     () => new Set(meeting.attendees.map((a) => a.memberId)),
@@ -87,12 +105,12 @@ export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
       patch.noAttendees || attendees.length === 0
         ? patch.noAttendees
           ? '(Không có thành viên tham dự)'
-          : meeting.summary?.attendees ?? ''
+          : '' // Chưa chọn thành viên → để trống, nhắc thư ký thêm ở phần Tóm tắt
         : buildAttendeesSummaryText(attendees, members);
 
     const summary = meeting.summary
-      ? { ...meeting.summary, attendees: attendeesText }
-      : meeting.summary;
+      ? normalizeMeetingSummary({ ...meeting.summary, attendees: attendeesText })
+      : undefined;
 
     await db.meetings.update(meeting.id, {
       attendees,
@@ -102,20 +120,7 @@ export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
     });
   };
 
-  // Mặc định chọn sẵn Ban Giám đốc khi cuộc họp chưa có thành viên nào (chạy 1 lần).
-  const autoSelectedRef = useRef(false);
-  useEffect(() => {
-    if (autoSelectedRef.current) return;
-    if (meeting.noAttendees || meeting.attendees.length > 0) return;
-    const board = members.filter(isBoardMember);
-    if (board.length === 0) return;
-    autoSelectedRef.current = true;
-    void persist(
-      board.map((m) => ({ memberId: m.id, sessionNote: '' })),
-      { noAttendees: false },
-    );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [members, meeting.id]);
+  // Giám đốc không được tự động tính; thư ký chủ động chọn thành viên tham dự.
 
   const toggleMember = async (memberId: string) => {
     const next = selectedIds.has(memberId)
@@ -154,6 +159,10 @@ export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
     .map((a) => memberById.get(a.memberId))
     .filter((m): m is Member => Boolean(m));
 
+  // Thu gọn: nếu đã chọn xong (hoặc đánh dấu không có), ẩn phần chọn cho gọn;
+  // chưa chọn ai thì bung sẵn để thao tác.
+  const showPicker = !meeting.noAttendees && (expanded || selectedCount === 0);
+
   return (
     <Card className="mb-4 p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -170,22 +179,44 @@ export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
             </p>
           </div>
         </div>
-        <label className="flex items-center gap-2 text-sm text-slate-600">
-          <input
-            type="checkbox"
-            checked={!!meeting.noAttendees}
-            onChange={(e) => toggleNoAttendees(e.target.checked)}
-            className="h-4 w-4 accent-primary-500"
-          />
-          Không có thành viên tham dự
-        </label>
+        <div className="flex items-center gap-3">
+          {!meeting.noAttendees && members.length > 0 && selectedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:border-primary-300 hover:text-primary-600"
+            >
+              {showPicker ? (
+                <>
+                  <ChevronUp size={13} /> Thu gọn
+                </>
+              ) : (
+                <>
+                  <Pencil size={13} /> Chỉnh sửa danh sách
+                </>
+              )}
+            </button>
+          )}
+          <label className="flex items-center gap-2 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              checked={!!meeting.noAttendees}
+              onChange={(e) => toggleNoAttendees(e.target.checked)}
+              className="h-4 w-4 accent-primary-500"
+            />
+            Không có thành viên tham dự
+          </label>
+        </div>
       </div>
 
       {!attendeesReady && (
-        <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          Chọn ít nhất một thành viên hoặc tích &quot;Không có thành viên tham dự&quot; trước
-          khi xuất PDF.
-        </p>
+        <div className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-800">
+          <p className="font-medium">Chưa có thành viên tham dự</p>
+          <p className="mt-1">
+            Hãy chọn thành viên tham gia cuộc họp bên dưới (Giám đốc mặc định không được tính),
+            hoặc tích &quot;Không có thành viên tham dự&quot; trước khi xuất PDF.
+          </p>
+        </div>
       )}
 
       {selectedMembers.length > 0 && !meeting.noAttendees && (
@@ -211,8 +242,24 @@ export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
       )}
 
       {members.length === 0 ? (
-        <p className="text-sm text-slate-500">Chưa có thành viên trong danh bạ.</p>
-      ) : (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/80 px-4 py-5 text-center">
+          <Network size={24} className="mx-auto mb-2 text-slate-400" />
+          <p className="text-sm font-medium text-slate-700">Chưa có thành viên trong danh bạ</p>
+          <p className="mt-1 text-xs text-slate-500">
+            Thêm nhân sự vào mục Tổ chức công ty để chọn nhanh khi lập biên bản.
+          </p>
+          <div className="mt-3">
+            <GlowButton
+              size="sm"
+              icon={<Plus size={14} />}
+              onClick={() => openModal('members')}
+              disabled={!!meeting.noAttendees}
+            >
+              Thêm thành viên
+            </GlowButton>
+          </div>
+        </div>
+      ) : showPicker ? (
         <>
           <div className="relative mb-3">
             <Search
@@ -252,11 +299,12 @@ export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
             )}
             {membersByDept.map(({ dept, list }) => {
               const allSelected = list.every((m) => selectedIds.has(m.id));
+              const DeptIcon = getDeptIcon(deptIconByName.get(dept));
               return (
                 <div key={dept}>
                   <div className="mb-1.5 flex items-center justify-between">
                     <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <Building size={12} className="text-primary-500" />
+                      <DeptIcon size={12} className="text-primary-500" />
                       {dept}
                       <span className="font-normal normal-case text-slate-400">
                         ({list.filter((m) => selectedIds.has(m.id)).length}/{list.length})
@@ -310,7 +358,7 @@ export function AttendeeSelector({ meeting, members }: AttendeeSelectorProps) {
             })}
           </div>
         </>
-      )}
+      ) : null}
     </Card>
   );
 }

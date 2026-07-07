@@ -8,8 +8,11 @@ import type {
   AppSettings,
   PipelineJob,
   ContextSnapshot,
+  Department,
+  Position,
 } from '../types';
 import { PROFILE_MARKDOWN_SEED } from '../data/companyProfileSeed';
+import { DEFAULT_ORG } from '../data/orgOptions';
 
 export const DEFAULT_SETTINGS: AppSettings = {
   id: 'settings',
@@ -30,6 +33,8 @@ class MeetingDB extends Dexie {
   settings!: Table<AppSettings, string>;
   pipelineJobs!: Table<PipelineJob, string>;
   contextSnapshots!: Table<ContextSnapshot, string>;
+  departments!: Table<Department, string>;
+  positions!: Table<Position, string>;
 
   constructor() {
     super('ai-meeting-summarizer');
@@ -72,6 +77,19 @@ class MeetingDB extends Dexie {
       settings: 'id',
       pipelineJobs: 'meetingId',
       contextSnapshots: 'id, createdAt',
+    });
+    // v5: cơ cấu tổ chức quản lý được — bảng departments & positions.
+    this.version(5).stores({
+      meetings: 'id, pinned, status, createdAt, datetime',
+      members: 'id, name, role, department',
+      companyContext: 'id',
+      audioBlobs: 'meetingId',
+      pendingSuggestions: 'id, meetingId, status, type, createdAt',
+      settings: 'id',
+      pipelineJobs: 'meetingId',
+      contextSnapshots: 'id, createdAt',
+      departments: 'id, name',
+      positions: 'id, name, departmentId',
     });
   }
 }
@@ -177,6 +195,150 @@ export function appendProfileMarkdownEntry(
   return `${prev}\n\n${line}`;
 }
 
+// ===== Cơ cấu tổ chức (Phòng ban / Chức vụ) =====
+
+function orgId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Seed cơ cấu tổ chức lần đầu từ DEFAULT_ORG + giá trị đang có trong members. */
+export async function ensureOrgSeed(): Promise<void> {
+  const [deptCount, posCount] = await Promise.all([
+    db.departments.count(),
+    db.positions.count(),
+  ]);
+  if (deptCount > 0 || posCount > 0) return;
+
+  const now = Date.now();
+  const deptByName = new Map<string, Department>();
+  const departments: Department[] = [];
+  const positions: Position[] = [];
+
+  const ensureDept = (rawName: string): Department | undefined => {
+    const name = rawName.trim();
+    if (!name) return undefined;
+    const existing = deptByName.get(name.toLowerCase());
+    if (existing) return existing;
+    const dept: Department = { id: orgId('dept'), name, createdAt: now, updatedAt: now };
+    deptByName.set(name.toLowerCase(), dept);
+    departments.push(dept);
+    return dept;
+  };
+
+  const ensurePos = (dept: Department, rawName: string) => {
+    const name = rawName.trim();
+    if (!name) return;
+    const dup = positions.some(
+      (p) => p.departmentId === dept.id && p.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (dup) return;
+    positions.push({ id: orgId('pos'), name, departmentId: dept.id, createdAt: now, updatedAt: now });
+  };
+
+  for (const entry of DEFAULT_ORG) {
+    const dept = ensureDept(entry.department);
+    if (dept) entry.positions.forEach((p) => ensurePos(dept, p));
+  }
+
+  // Bổ sung từ dữ liệu members đang có (nếu có).
+  const members = await db.members.toArray();
+  for (const m of members) {
+    const dept = ensureDept(m.department ?? '');
+    if (dept && m.title?.trim()) ensurePos(dept, m.title);
+  }
+
+  if (departments.length) await db.departments.bulkAdd(departments);
+  if (positions.length) await db.positions.bulkAdd(positions);
+}
+
+export async function addDepartment(name: string): Promise<Department | undefined> {
+  const clean = name.trim();
+  if (!clean) return undefined;
+  const all = await db.departments.toArray();
+  const existing = all.find((d) => d.name.toLowerCase() === clean.toLowerCase());
+  if (existing) return existing;
+  const now = Date.now();
+  const dept: Department = { id: orgId('dept'), name: clean, createdAt: now, updatedAt: now };
+  await db.departments.add(dept);
+  return dept;
+}
+
+/** Đổi tên phòng ban và cascade cập nhật chuỗi department trong members. */
+export async function renameDepartment(id: string, name: string): Promise<void> {
+  const clean = name.trim();
+  if (!clean) return;
+  const dept = await db.departments.get(id);
+  if (!dept || dept.name === clean) {
+    if (dept) await db.departments.update(id, { name: clean, updatedAt: Date.now() });
+    return;
+  }
+  const oldName = dept.name;
+  await db.departments.update(id, { name: clean, updatedAt: Date.now() });
+  const affected = await db.members.where('department').equals(oldName).toArray();
+  if (affected.length) {
+    await db.members.bulkPut(
+      affected.map((m) => ({ ...m, department: clean, updatedAt: Date.now() })),
+    );
+  }
+}
+
+/** Xóa phòng ban và toàn bộ chức vụ thuộc nó. Không xóa members. */
+export async function deleteDepartment(id: string): Promise<void> {
+  await db.positions.where('departmentId').equals(id).delete();
+  await db.departments.delete(id);
+}
+
+export async function countMembersInDepartment(name: string): Promise<number> {
+  if (!name.trim()) return 0;
+  return db.members.where('department').equals(name).count();
+}
+
+export async function addPosition(
+  departmentId: string,
+  name: string,
+): Promise<Position | undefined> {
+  const clean = name.trim();
+  if (!clean || !departmentId) return undefined;
+  const siblings = await db.positions.where('departmentId').equals(departmentId).toArray();
+  const existing = siblings.find((p) => p.name.toLowerCase() === clean.toLowerCase());
+  if (existing) return existing;
+  const now = Date.now();
+  const pos: Position = {
+    id: orgId('pos'),
+    name: clean,
+    departmentId,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await db.positions.add(pos);
+  return pos;
+}
+
+/** Đổi tên chức vụ và cascade cập nhật chuỗi title trong members cùng phòng ban. */
+export async function renamePosition(id: string, name: string): Promise<void> {
+  const clean = name.trim();
+  if (!clean) return;
+  const pos = await db.positions.get(id);
+  if (!pos) return;
+  const oldName = pos.name;
+  await db.positions.update(id, { name: clean, updatedAt: Date.now() });
+  if (oldName === clean) return;
+  const dept = await db.departments.get(pos.departmentId);
+  const affected = await db.members.where('title').equals(oldName).toArray();
+  const inDept = dept
+    ? affected.filter((m) => (m.department ?? '') === dept.name)
+    : affected;
+  if (inDept.length) {
+    await db.members.bulkPut(
+      inDept.map((m) => ({ ...m, title: clean, updatedAt: Date.now() })),
+    );
+  }
+}
+
+export async function deletePosition(id: string): Promise<void> {
+  await db.positions.delete(id);
+}
+
 const MAX_CONTEXT_SNAPSHOTS = 10;
 
 /** Lưu bản chụp ngữ cảnh hiện tại (trước khi cô đọng), giữ tối đa 10 bản gần nhất. */
@@ -222,6 +384,8 @@ export async function wipeAllData(): Promise<void> {
       db.settings,
       db.pipelineJobs,
       db.contextSnapshots,
+      db.departments,
+      db.positions,
     ],
     async () => {
       await Promise.all([
@@ -233,6 +397,8 @@ export async function wipeAllData(): Promise<void> {
         db.settings.clear(),
         db.pipelineJobs.clear(),
         db.contextSnapshots.clear(),
+        db.departments.clear(),
+        db.positions.clear(),
       ]);
     },
   );

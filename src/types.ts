@@ -1,5 +1,8 @@
 // ===== Domain types =====
 
+/** Phân loại thành viên trong tổ chức. */
+export type MemberType = 'internal' | 'guest' | 'partner';
+
 export interface Member {
   id: string;
   name: string;
@@ -7,7 +10,30 @@ export interface Member {
   title?: string; // chức vụ
   department?: string; // phòng ban
   role?: string; // vai trò, ví dụ "Ban Giám đốc"
+  /** Loại thành viên: nội bộ / khách mời / đối tác (mặc định 'internal') */
+  memberType?: MemberType;
+  /** Tên công ty/tổ chức (dùng cho khách mời, đối tác) */
+  organization?: string;
   description?: string; // tính cách, định hướng, phong cách phát biểu
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Phòng ban trong cơ cấu tổ chức công ty (danh sách quản lý được). */
+export interface Department {
+  id: string;
+  name: string;
+  /** Tên icon lucide-react đại diện trực quan cho phòng ban */
+  icon?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Chức vụ thuộc một phòng ban cụ thể. */
+export interface Position {
+  id: string;
+  name: string;
+  departmentId: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -58,6 +84,8 @@ export interface ActionItem {
   status?: ActionItemStatus;
   /** Thành viên được thư ký gán cho công việc */
   assignedMemberIds?: string[];
+  /** Đánh dấu công việc quan trọng (nổi bật trong giao diện) */
+  important?: boolean;
 }
 
 /** Tóm tắt theo cấu trúc bắt buộc (Mục 4.2). */
@@ -68,6 +96,8 @@ export interface MeetingSummary {
   discussion: string; // 4. Trao đổi giữa Ban Giám đốc và các thành viên
   agreements: string; // 5. Thống nhất & vấn đề cần nghiên cứu (mô tả)
   actionItems: ActionItem[]; // công việc phải làm
+  /** Đánh dấu các mục quan trọng để làm nổi bật trong giao diện (không gồm attendees) */
+  highlights?: Partial<Record<'purpose' | 'mainContent' | 'discussion' | 'agreements', boolean>>;
 }
 
 export type MeetingStatus = 'draft' | 'processing' | 'done' | 'error';

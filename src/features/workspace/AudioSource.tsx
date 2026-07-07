@@ -7,6 +7,7 @@ import { toast } from '../../store/useToast';
 import { MeetingRecorder, listMicrophones, type MicDevice } from '../../services/audio/recorder';
 import { isSupportedMediaFile, probeBlobDuration, shouldUseFfmpeg } from '../../services/audio/chunker';
 import { PIPELINE_CONFIG } from '../../services/pipeline/config';
+import { AudioWaveform } from '../../components/ui/AudioWaveform';
 
 function MicDeviceSelect({
   deviceId,
@@ -208,6 +209,7 @@ function RecorderPanel({
   const [localDeviceId, setLocalDeviceId] = useState('');
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [analyser, setAnalyser] = useState<AnalyserNode | undefined>(undefined);
   const recorderRef = useRef<MeetingRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
   const activeDeviceId = hideDeviceSelect ? deviceId : localDeviceId;
@@ -226,6 +228,7 @@ function RecorderPanel({
       recorderRef.current = rec;
       setRecording(true);
       setElapsed(0);
+      setAnalyser(rec.analyser);
       timerRef.current = window.setInterval(() => setElapsed(rec.elapsedSec), 250);
     } catch (e: any) {
       toast.error('Không thể thu âm', e?.message);
@@ -238,6 +241,7 @@ function RecorderPanel({
     try {
       const blob = await recorderRef.current.stop();
       setRecording(false);
+      setAnalyser(undefined);
       onDone(blob);
     } catch (e: any) {
       toast.error('Lỗi khi dừng thu', e?.message);
@@ -281,6 +285,11 @@ function RecorderPanel({
             )}
           </div>
         </div>
+        {recording && (
+          <div className="order-last h-9 w-full min-w-[120px] flex-1 sm:order-none sm:w-auto">
+            <AudioWaveform analyser={analyser} />
+          </div>
+        )}
         {recording ? (
           <GlowButton variant="danger" size="sm" icon={<Square size={14} />} onClick={stop}>
             Kết thúc
@@ -316,7 +325,10 @@ function RecorderPanel({
             <p className="text-2xl font-semibold tabular-nums text-slate-900">
               {formatTimestamp(elapsed, false)}
             </p>
-            <p className="mb-4 text-xs text-slate-500">Đang ghi âm cuộc họp...</p>
+            <p className="mb-3 text-xs text-slate-500">Đang ghi âm cuộc họp...</p>
+            <div className="mb-4 h-12 w-full max-w-xs px-4">
+              <AudioWaveform analyser={analyser} />
+            </div>
             <GlowButton variant="danger" icon={<Square size={16} />} onClick={stop}>
               Kết thúc
             </GlowButton>

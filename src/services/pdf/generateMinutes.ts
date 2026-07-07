@@ -1,6 +1,7 @@
 import type { TDocumentDefinitions, Content } from 'pdfmake/interfaces';
 import type { Meeting, Member } from '../../types';
 import { formatDateTime } from '../../lib/utils';
+import { asText } from '../../lib/summaryNormalize';
 import { formatMemberDisplayName } from '../../lib/memberFormat';
 import companyLogoUrl from '../../img/logo-binh-my-moi-2025-1.png';
 
@@ -166,9 +167,10 @@ function buildAttendeesPdfContent(meeting: Meeting, members: Member[]): Content 
   return { stack: blocks, margin: [0, 1, 0, 4] };
 }
 
-function paragraphsFromText(text: string): Content {
-  if (!text?.trim()) return { text: '(Không có nội dung)', italics: true, color: '#888' };
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+function paragraphsFromText(text: unknown): Content {
+  const normalized = asText(text);
+  if (!normalized.trim()) return { text: '(Không có nội dung)', italics: true, color: '#888' };
+  const lines = normalized.split('\n').map((l) => l.trim()).filter(Boolean);
   const bulletLines = lines.filter((l) => l.startsWith('-') || l.startsWith('•'));
   if (bulletLines.length >= Math.max(2, lines.length / 2)) {
     return {
@@ -176,7 +178,7 @@ function paragraphsFromText(text: string): Content {
       margin: [0, 1, 0, 4],
     };
   }
-  return { text, margin: [0, 1, 0, 4], lineHeight: 1.15 };
+  return { text: normalized, margin: [0, 1, 0, 4], lineHeight: 1.15 };
 }
 
 function sectionHeader(index: number, title: string): Content {

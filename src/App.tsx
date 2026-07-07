@@ -1,9 +1,10 @@
 import { AppShell } from './components/AppShell';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Toaster } from './components/ui/Toaster';
-import { ensureCompanyProfile } from './db/database';
+import { ensureCompanyProfile, ensureOrgSeed } from './db/database';
 
 ensureCompanyProfile();
+ensureOrgSeed();
 
 export default function App() {
   return (

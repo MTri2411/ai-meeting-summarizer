@@ -3,7 +3,7 @@ import {
   Mic,
   History,
   ClipboardList,
-  Users,
+  Network,
   Building2,
   Settings as SettingsIcon,
   PanelLeftClose,
@@ -23,7 +23,7 @@ interface Item {
 const items: Item[] = [
   { key: 'history', label: 'Lịch sử cuộc họp', icon: History },
   { key: 'tasks', label: 'Công việc', icon: ClipboardList },
-  { key: 'members', label: 'Thành viên', icon: Users },
+  { key: 'members', label: 'Tổ chức công ty', icon: Network },
   { key: 'context', label: 'Ngữ cảnh công ty', icon: Building2 },
   { key: 'settings', label: 'Cài đặt', icon: SettingsIcon },
 ];

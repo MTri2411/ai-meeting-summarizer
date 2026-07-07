@@ -9,6 +9,7 @@ import {
   AudioLines,
   CheckCircle2,
   Circle,
+  Sparkles,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { db, getSettings } from '../../db/database';
@@ -21,20 +22,24 @@ import { AudioSourcePicker } from './AudioSource';
 
 function Block({
   step,
+  stepLabel,
   icon,
   title,
   desc,
   children,
   className,
   highlight,
+  done,
 }: {
   step: number;
+  stepLabel: string;
   icon: React.ReactNode;
   title: string;
   desc?: string;
   children: React.ReactNode;
   className?: string;
   highlight?: boolean;
+  done?: boolean;
 }) {
   return (
     <motion.section
@@ -43,22 +48,32 @@ function Block({
       transition={{ duration: 0.3, delay: step * 0.05 }}
       className={cn(
         'card p-5 sm:p-6',
-        highlight && 'border-primary-200 bg-gradient-to-br from-primary-50/40 to-white shadow-soft',
+        highlight && 'border-primary-200 bg-gradient-to-br from-primary-50/50 to-white shadow-soft',
         className,
       )}
     >
       <div className="mb-4 flex items-center gap-3">
-        <div
-          className={cn(
-            'grid h-9 w-9 place-items-center rounded-xl',
-            highlight ? 'bg-primary-500 text-white' : 'bg-primary-500/12 text-primary-600',
+        <div className="relative">
+          <div
+            className={cn(
+              'grid h-10 w-10 place-items-center rounded-xl transition-colors',
+              highlight ? 'bg-gradient-to-br from-primary-500 to-primary-700 text-white shadow-glow' : 'bg-primary-500/12 text-primary-600',
+            )}
+          >
+            {icon}
+          </div>
+          {done && (
+            <span className="absolute -right-1 -top-1 grid h-4 w-4 place-items-center rounded-full bg-accent-500 text-white ring-2 ring-white">
+              <CheckCircle2 size={11} />
+            </span>
           )}
-        >
-          {icon}
         </div>
-        <div>
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-primary-500">
+            {stepLabel}
+          </p>
           <h2 className="font-semibold text-slate-900">{title}</h2>
-          {desc && <p className="text-xs text-slate-500">{desc}</p>}
+          {desc && <p className="mt-0.5 text-xs text-slate-500">{desc}</p>}
         </div>
       </div>
       {children}
@@ -131,7 +146,26 @@ export function ComposePanel() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-4">
+    <div className="mx-auto w-full max-w-6xl space-y-5">
+      <motion.div
+        initial={{ opacity: 0, y: -8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3 }}
+        className="flex items-center gap-3"
+      >
+        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 text-white shadow-glow">
+          <Sparkles size={22} />
+        </div>
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Tạo biên bản cuộc họp
+          </h1>
+          <p className="text-sm text-slate-500">
+            Thu âm hoặc tải file, AI sẽ tự động tạo tóm tắt và biên bản chuyên nghiệp.
+          </p>
+        </div>
+      </motion.div>
+
       {needKey && (
         <button
           onClick={() => openModal('settings')}
@@ -150,8 +184,10 @@ export function ComposePanel() {
       <Block
         step={0}
         highlight
-        icon={<AudioLines size={18} />}
-        title="Bước 1 · Nguồn âm thanh"
+        done={!!audioBlob}
+        stepLabel="Bước 1"
+        icon={<AudioLines size={20} />}
+        title="Nguồn âm thanh"
         desc="Thu trực tiếp hoặc tải file ghi sẵn — bắt buộc trước khi phân tích"
       >
         <AudioSourcePicker
@@ -173,8 +209,10 @@ export function ComposePanel() {
 
       <Block
         step={1}
-        icon={<FileText size={18} />}
-        title="Bước 2 · Thông tin cuộc họp"
+        done={title.trim().length > 0}
+        stepLabel="Bước 2"
+        icon={<FileText size={20} />}
+        title="Thông tin cuộc họp"
         desc="Tên cuộc họp là bắt buộc. Thành viên tham dự sẽ chọn sau khi có kết quả phân tích."
       >
         <div className="space-y-3">
@@ -215,21 +253,23 @@ export function ComposePanel() {
         </div>
       </Block>
 
-      <div className="sticky bottom-0 z-20 -mx-1 border-t border-slate-200 bg-white/95 px-1 py-3 backdrop-blur-md">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-4">
+      <div className="sticky bottom-0 z-20 -mx-1 border-t border-slate-200 bg-white/90 px-1 py-3 backdrop-blur-md">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50/80 px-4 py-2.5">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
             {steps.map((s, i) => (
-              <div key={s.label} className="flex items-center gap-1.5 text-xs">
-                {s.done ? (
-                  <CheckCircle2 size={15} className="text-accent-600" />
-                ) : (
-                  <Circle size={15} className="text-slate-300" />
-                )}
-                <span className={cn(s.done ? 'text-slate-700' : 'text-slate-400')}>
-                  {s.label}
-                </span>
+              <div key={s.label} className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 text-xs">
+                  {s.done ? (
+                    <CheckCircle2 size={16} className="text-accent-600" />
+                  ) : (
+                    <Circle size={16} className="text-slate-300" />
+                  )}
+                  <span className={cn('font-medium', s.done ? 'text-slate-700' : 'text-slate-400')}>
+                    {s.label}
+                  </span>
+                </div>
                 {i < steps.length - 1 && (
-                  <span className="ml-2 hidden text-slate-200 sm:inline">|</span>
+                  <span className="hidden h-px w-6 bg-slate-200 sm:inline-block" />
                 )}
               </div>
             ))}
